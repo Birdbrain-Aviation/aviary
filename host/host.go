@@ -30,7 +30,7 @@ var Version = "dev"
 
 // Config describes one app.
 type Config struct {
-	AppID  string // "owl", "heron", "mockingbird"
+	AppID  string // "owl", "heron", "mockingbird", "crow"
 	Name   string // "Owl"
 	Port   int    // preferred localhost port; fixed so browser permissions persist
 	Assets fs.FS  // contains shared/ and <AppID>/ directories
@@ -67,6 +67,7 @@ var Areas = map[string]string{
 	"owl":         "Owl Recordings",
 	"mockingbird": "Mockingbird Runs",
 	"heron":       "Heron Library",
+	"crow":        "Crow Studies",
 	"motors":      "Motors",
 }
 

@@ -12,9 +12,27 @@
 //
 // Frames: x east, y north, h up (metres from the pad). u is the unit vector
 // the nose points along; om the body's angular velocity in the same frame.
+//
+// Shape-based physics (from Crow), used when every stage has a shape and a CG
+// (see aero.js); profiles without one fly exactly as before:
+//   - drag from the shape at every Mach number, motor on and off, scaled so the
+//     stack's Cd at Mach 0.3 equals the stage's cd field (which tools keep in
+//     step with the shape; editing cd by hand scales the whole curve);
+//   - lift and its center from each part (Barrowman), the turning moment about
+//     the CG as it moves forward while propellant burns, pitch inertia from the
+//     stages and motors, damping from every lifting part and from the exhaust
+//     (jet damping), and the body's own side force at large angles (Galejs);
+//   - airbrake flaps with a position move the center of pressure as they open.
+// Opt-in extras for any profile: wind that grows with height (site.windShear,
+// a power-law exponent, measured at site.windHeight), turbulence
+// (site.turbulence: calm, light, moderate, strong: gusts and rising or sinking
+// air), canopies that take time to fill (device.fill: fill time = fill x
+// diameter / speed) and swing under the rocket (device.swing in degrees,
+// device.suspension in m), and the opening load (summary.openingLoad).
 
 import { siteAtmosphere, G } from "./atmosphere.js";
 import { thrustAt, motorMass, motorFromJSON } from "./motors.js";
+import { hasShape, aeroModel, interp } from "./aero.js";
 
 const area = (d) => Math.PI * (d / 2) ** 2;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -64,6 +82,12 @@ export function rng(seed = 1) {
 export const PHASES = ["pad", "boost", "coast", "descent", "drogue", "main", "landed"];
 export const PHASE_LABEL = { pad: "Pad", boost: "Boost", coast: "Coast", apogee: "Apogee", descent: "Free fall", drogue: "Drogue", main: "Main", landed: "Landed" };
 
+// Turbulence levels: gust sigma floor (m/s), gust sigma per m/s of wind, rising
+// or sinking air sigma (m/s).
+export const TURBULENCE = { calm: [0, 0, 0], light: [0.3, 0.1, 0.3], moderate: [0.5, 0.18, 0.6], strong: [0.8, 0.28, 1.0] };
+// Typical swing amplitude (degrees) under each kind of canopy.
+export const CANOPY_SWING = { flat: 22, dome: 14, elliptical: 9, cross: 6, toroidal: 5, parasheet: 18 };
+
 export class FlightSim {
   constructor(rocket, site = {}, opts = {}) {
     this.r = prepareRocket(rocket);
@@ -72,6 +96,19 @@ export class FlightSim {
     this.opts = { dt: 0.001, mode: "ideal", ...opts };
     const to = ((this.site.windDir + 180) * Math.PI) / 180; // wind blows toward
     this.wind = [this.site.windSpeed * Math.sin(to), this.site.windSpeed * Math.cos(to)];
+    // shape-based aerodynamics (built once per shape; a caller flying many
+    // variations of one rocket can pass opts.aero to reuse it)
+    this.aero = opts.aero !== undefined ? opts.aero : hasShape(this.r) ? aeroModel(this.r, this.site) : null;
+    if (this.aero) {
+      // Cd scale per stack: the stage's cd field over the shape's Cd at Mach 0.3
+      this.cdScale = this.aero.stacks.map((st, b) => {
+        const want = this.r.stages[b].cd, got = interp(0.3, st.cd.mach, st.cd.off);
+        return want > 0 && got > 0 ? want / got : 1;
+      });
+    }
+    const lv = TURBULENCE[this.site.turbulence];
+    this.turbLevels = lv && (lv[0] > 0 || lv[2] > 0) ? lv : null;
+    this.R = opts.rng || rng(opts.seed || 7);
     this.reset();
   }
 
@@ -84,7 +121,14 @@ export class FlightSim {
       maxH: 0, maxV: 0, maxA: 0, maxMach: 0, maxTilt: 0, events: [], phase: "pad", _newEvents: [],
       s: 0, rail: railVector(this.site), om: [0, 0, 0], fv: [0, 0, G], tilt: 0, aoa: 0,
       brake: 0, brakeCmd: 0, brakeHeld: false, gust: [0, 0],
+      turb: [0, 0], updraft: 0, swing: 0, swingRate: 0, fillTime: {}, openingLoad: 0, maxAoa: 0, lastDeploy: -Infinity, swingDev: null,
     });
+    if (this.turbLevels) {
+      // start mid-gust, not calm
+      const [floor, per, therm] = this.turbLevels, sd = floor + per * this.site.windSpeed;
+      this.turb = [this.R.gauss() * sd, this.R.gauss() * sd];
+      this.updraft = this.R.gauss() * therm;
+    }
     this.u = [...this.rail];
     // a body axis across the rocket, carried along as it turns (for the gyro and accelerometer axes)
     this.e1 = unit(cross(this.u, Math.abs(this.u[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
@@ -94,8 +138,14 @@ export class FlightSim {
     this.mass = this._mass(0);
   }
 
-  // Wind the rocket feels (toward which it blows, m/s east and north), with any gust.
-  windAt() { return [this.wind[0] + this.gust[0], this.wind[1] + this.gust[1], 0]; }
+  // Wind the rocket feels at a height (toward which it blows, m/s east, north
+  // and up), with any gust, turbulence, and wind growing with height.
+  windAt(h = this.h) {
+    let k = 1;
+    const a = this.site.windShear;
+    if (a > 0) { const ref = this.site.windHeight || 2; k = Math.pow(Math.max(h, ref) / ref, a); }
+    return [this.wind[0] * k + this.gust[0] + this.turb[0], this.wind[1] * k + this.gust[1] + this.turb[1], this.updraft];
+  }
 
   // A control output from the flight computer. Returns true if it moved something.
   actuate(name, value) {
@@ -127,6 +177,19 @@ export class FlightSim {
       const d = this.r.recovery.find((x) => x.id === c.id);
       if (!d || this.deployed[d.id] !== undefined) return false;
       this.deployed[d.id] = this.t;
+      this.lastDeploy = this.t;
+      if (d.swing > 0) this.swingDev = d;                   // the newest canopy that swings
+      if (d.fill > 0) {
+        // fills over fill x diameter / speed; the first canopy starts the rocket swinging
+        const w = this.windAt();
+        const speed = Math.hypot(this.vx - w[0], this.vy - w[1], this.v - w[2]);
+        this.fillTime[d.id] = Math.max(0.05, (d.fill * d.diameter) / Math.max(speed, 3));
+      }
+      if (d.swing > 0 && Object.keys(this.deployed).length === 1) {
+        const w = this.windAt();
+        const flow = Math.atan2(Math.hypot(this.vx - w[0], this.vy - w[1]), -Math.min(this.v, -0.5));
+        this.swing = Math.max(-0.9, Math.min(0.9, flow)) + this.R.gauss() * 0.08; this.swingRate = 0;
+      }
       this._ev("deploy", { id: d.id, label: `${d.name} deployed`, source: c.source || "command" });
       return true;
     }
@@ -185,22 +248,61 @@ export class FlightSim {
     const mass = this._mass(t);
     const stackCd = this.r.stages[this.bottom]?.cd ?? 0.5;
     const S = area(maxD);
-    let cdA = (v >= 0 || !this.apogee ? stackCd : Math.max(stackCd, this.r.descentBodyCd)) * S;
+    // with a shape, the body's drag depends on Mach and is added by the caller
+    let cdA = this.aero ? 0 : (v >= 0 || !this.apogee ? stackCd : Math.max(stackCd, this.r.descentBodyCd)) * S;
+    const sw = Math.cos(this.swing) ** 2;
     for (const d of this.r.recovery) {
       const td = this.deployed[d.id];
       if (td === undefined) continue;
-      const fr = Math.min(1, Math.max(0, (t - td) / Math.max(0.05, d.inflation || 0.5)));
-      cdA += d.cd * area(d.diameter) * fr * fr;
+      const fill = this.fillTime[d.id] ?? Math.max(0.05, d.inflation || 0.5);
+      const fr = Math.min(1, Math.max(0, (t - td) / fill));
+      cdA += d.cd * area(d.diameter) * fr * fr * sw;
     }
     const ab = this.r.airbrakes;
     if (ab.enabled && this.brake > 0) cdA += ab.cd * ab.area * this.brake;
     return { thrust, mass, cdA, S, D: maxD, len };
   }
 
+  // Shape mode: the stack's CG (m from its nose tip), pitch inertia and the
+  // propellant mass flow, at time t.
+  _massProps(t) {
+    const st = this.aero.stacks[this.bottom];
+    let m = 0, mx = 0, mdot = 0;
+    const items = [];
+    for (const seg of st.segs) {
+      const s = this.r.stages[seg.k];
+      items.push([s.dryMass, seg.x0 + s.cg, s.inertia > 0 ? s.inertia : (s.dryMass * seg.len * seg.len) / 12]);
+      if (s.motorObj) {
+        const mo = s.motorObj, n = s.motorCount || 1;
+        const tt = this.ign[seg.k] === null ? -1 : Math.min(t - this.ign[seg.k], this._cutAt(seg.k));
+        const mm = n * motorMass(mo, tt), ml = mo.length > 0 ? mo.length : 0.3 * seg.len;
+        items.push([mm, seg.x0 + seg.len - ml / 2, (mm * ml * ml) / 12]);
+        if (tt > 0 && tt < mo.endTime) mdot += (n * mo.propMass * thrustAt(mo, tt)) / (mo.totalImpulse || 1);
+      }
+    }
+    for (const [mi, xi] of items) { m += mi; mx += mi * xi; }
+    const cg = mx / m;
+    let I = 0;
+    for (const [mi, xi, Ii] of items) I += Ii + mi * (xi - cg) ** 2;
+    return { cg, I, mdot, st };
+  }
+
+  // Shape mode: the body's drag coefficient at a Mach number.
+  _bodyCd(mach, thrusting) {
+    const st = this.aero.stacks[this.bottom], c = st.cd;
+    return interp(mach, c.mach, thrusting ? c.on : c.off) * this.cdScale[this.bottom] * (this.opts.cdScale ?? 1);
+  }
+
   // Vertical model (after apogee).
   _forces(t, h, v) {
     const L = this._loads(t, v);
     const rho = this.atm.density(Math.max(0, h));
+    if (this.aero) {
+      const vz = v - this.updraft;
+      const body = Math.max(this._bodyCd(Math.abs(vz) / this.atm.soundSpeed(Math.max(0, h)), L.thrust > 0), v < 0 && this.apogee ? this.r.descentBodyCd : 0);
+      const drag = 0.5 * rho * vz * Math.abs(vz) * (L.cdA + body * L.S);
+      return { thrust: L.thrust, drag, mass: L.mass, a: (L.thrust - drag) / L.mass - G };
+    }
     const drag = 0.5 * rho * v * Math.abs(v) * L.cdA;
     return { thrust: L.thrust, drag, mass: L.mass, a: (L.thrust - drag) / L.mass - G };
   }
@@ -210,12 +312,13 @@ export class FlightSim {
   _forces3(t, pos, vel, u, om, onRail) {
     const L = this._loads(t, 1);
     const rho = this.atm.density(Math.max(0, pos[2]));
-    const w = this.windAt();
-    const va = [vel[0] - w[0], vel[1] - w[1], vel[2]];
+    const w = this.windAt(pos[2]);
+    const va = [vel[0] - w[0], vel[1] - w[1], vel[2] - w[2]];
     const V = Math.hypot(va[0], va[1], va[2]);
     const q = 0.5 * rho * V * V;
     let acc = add([0, 0, -G], u, L.thrust / L.mass);
     let dom = [0, 0, 0], drag = 0, aoa = 0;
+    if (this.aero && V > 1e-6) return this._forces3Shape(t, L, rho, va, V, q, acc, u, om, onRail);
     if (V > 1e-6) {
       const vh = scale(va, 1 / V);
       drag = q * L.cdA;
@@ -245,17 +348,75 @@ export class FlightSim {
     return { acc, dom, thrust: L.thrust, drag, mass: L.mass, aoa };
   }
 
+  // Shape mode rigid-body forces: drag by Mach, lift from every part acting
+  // about the moving CG, aerodynamic and jet damping, and body lift at angle.
+  _forces3Shape(t, L, rho, va, V, q, acc, u, om, onRail) {
+    const mp = this._massProps(t), st = mp.st;
+    const sound = this.atm.soundSpeed(Math.max(0, this.h));
+    const mach = V / sound;
+    const vh = scale(va, 1 / V);
+    const cdA = L.cdA + this._bodyCd(mach, L.thrust > 0) * st.A;
+    const drag = q * cdA;
+    acc = add(acc, vh, -drag / L.mass);
+    let dom = [0, 0, 0], aoa = 0;
+    if (!onRail) {
+      const cf = add(vh, u, -dot(u, vh));                 // |cf| = sin(angle of attack)
+      const sinA = Math.hypot(cf[0], cf[1], cf[2]);
+      aoa = Math.asin(Math.min(1, sinA));
+      const tb = st.tables, m = Math.min(mach, 0.9);
+      const open = this.brake > 0 && tb.open !== tb.closed ? this.brake : 0;
+      const pick = (k) => { const a = interp(m, tb.mach, tb.closed[k]); return open ? a + (interp(m, tb.mach, tb.open[k]) - a) * open : a; };
+      const s0 = pick("s0"), s1 = pick("s1"), s2 = pick("s2");
+      const qA = q * st.A;
+      const body = q * 1.1 * st.plan.area * sinA;         // Galejs body lift, K = 1.1
+      acc = add(acc, cf, -(qA * s0 + body) / L.mass);
+      const turn = qA * (s1 - mp.cg * s0) + body * (st.plan.x - mp.cg);
+      const damp = 0.5 * rho * V * st.A * (s2 - 2 * mp.cg * s1 + mp.cg * mp.cg * s0) + mp.mdot * (st.L - mp.cg) ** 2;
+      const tq = add(scale(cross(u, cf), turn), om, -damp);
+      dom = scale(tq, 1 / mp.I);
+      dom = add(dom, u, -dot(dom, u));                     // no roll from this
+    }
+    if (onRail) acc = scale(this.rail, dot(acc, this.rail));
+    return { acc, dom, thrust: L.thrust, drag, mass: L.mass, aoa };
+  }
+
   // Advance by dt seconds; returns the events that happened during the step.
+  // opts.descentDt, if set, is a coarser inner step once past apogee.
   step(dt) {
     this._newEvents = [];
-    const n = Math.max(1, Math.round(dt / this.opts.dt));
+    const inner = this.apogee && this.opts.descentDt > 0 ? this.opts.descentDt : this.opts.dt;
+    const n = Math.max(1, Math.round(dt / inner));
     const h0 = dt / n;
     for (let i = 0; i < n; i++) this._substep(h0);
     return this._newEvents;
   }
 
+  // Turbulence and canopy swing, advanced each inner step.
+  _air(dt) {
+    if (this.turbLevels) {
+      const [floor, per, therm] = this.turbLevels, sd = floor + per * this.site.windSpeed;
+      const ag = Math.min(1, dt / 3), at = Math.min(1, dt / 20);
+      const old = this.turb[0];
+      this.turb = this.turb.map((g) => g * (1 - ag) + sd * Math.sqrt(2 * ag) * this.R.gauss());
+      this.updraft = this.updraft * (1 - at) + therm * Math.sqrt(2 * at) * this.R.gauss();
+      this._gustPush = (this.turb[0] - old) / Math.max(dt, 1e-6);
+    } else this._gustPush = 0;
+    // swing under the newest canopy that swings: a pendulum kept going toward
+    // the canopy's typical amplitude (Van der Pol), nudged by gusts
+    const d = this.swingDev;
+    if (d && !this.landed) {
+      const amp = (d.swing * Math.PI) / 180, sus = d.suspension > 0 ? d.suspension : d.diameter + 1;
+      const w = Math.sqrt(G / sus);
+      const pump = Math.max(-3, Math.min(1, 1 - ((2 * this.swing) / amp) ** 2));
+      const acc = -w * w * Math.sin(this.swing) + 0.3 * w * pump * this.swingRate - (this._gustPush * Math.cos(this.swing)) / sus;
+      this.swingRate += dt * acc;
+      this.swing = Math.max(-1.2, Math.min(1.2, this.swing + dt * this.swingRate));
+    }
+  }
+
   _substep(dt) {
     const t = this.t;
+    if (this.turbLevels || this.swingDev) this._air(dt);
     // airbrake servo: moves toward the command at its own speed, unless jammed
     const ab = this.r.airbrakes;
     if (ab.enabled && !this.brakeHeld && this.brake !== this.brakeCmd) {
@@ -284,6 +445,8 @@ export class FlightSim {
     this.f = this.a + G;
     this.thrust = k2.thrust; this.drag = k2.drag; this.mass = k2.mass;
     if (this.h < 0 && this.t - this.liftoff <= 0.5) { this.h = 0; this.v = Math.max(0, this.v); }
+    // opening load: the jolt while a canopy fills (until 3 s after the last deployment)
+    if (this.t - this.lastDeploy < 3 && Math.abs(this.f) > this.openingLoad) this.openingLoad = Math.abs(this.f);
 
     // horizontal drift once the rocket stops climbing
     if (this.apogee) {
@@ -366,6 +529,7 @@ export class FlightSim {
     this.fv = add(acc, [0, 0, G]);
     this.f = dot(this.fv, this.u);
     this.aoa = k2.aoa;
+    if (this.aoa > this.maxAoa && Math.hypot(...Vn) > 10) this.maxAoa = this.aoa;
     this.thrust = k2.thrust; this.drag = k2.drag; this.mass = k2.mass;
     if (onRail) this.s = Math.max(0, dot(P, this.rail));
     if (this.h < 0 && this.t - this.liftoff <= 0.5) { this.h = 0; this.v = Math.max(0, this.v); this.x = 0; this.y = 0; this.s = 0; this.vx = 0; this.vy = 0; }
@@ -516,6 +680,8 @@ export function summarize(sim, t0 = 0) {
     flightTime: sim.landed ? sim.landed.t - (sim.liftoff ?? t0) : null,
     drift: Math.hypot(sim.x, sim.y),
     maxTilt: sim.maxTilt / RAD,
+    maxAoa: sim.maxAoa / RAD,
+    openingLoad: Object.keys(sim.deployed).length ? sim.openingLoad : null,
     liftoffMass: st.reduce((m, s) => m + s.dryMass + s.motorCount * (s.motorObj?.totalMass || 0), 0),
     deployments: dep.map((e) => ({ id: e.id, t: e.t - (sim.liftoff ?? t0), h: e.h, v: e.v })),
   };

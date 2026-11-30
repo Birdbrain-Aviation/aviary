@@ -1,4 +1,4 @@
-// Rocket profiles shared by all three apps (stored by the host as
+// Rocket profiles shared by all four apps (stored by the host as
 // %APPDATA%\Aviary\rockets.json). Units are SI throughout.
 
 import { quickMotor, motorToJSON } from "./motors.js";

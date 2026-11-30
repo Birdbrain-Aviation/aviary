@@ -38,14 +38,15 @@
 <body>
 <main>
 <header>
-  <h1>Aviary: Mockingbird, Heron and Owl</h1>
-  <p class="lede">Three Windows apps for any rocket: test the flight computer before it flies, follow the flight live, and analyse the log afterwards.</p>
+  <h1>Aviary: Mockingbird, Heron, Owl and Crow</h1>
+  <p class="lede">Four Windows apps for any rocket: design it against your goals, test the flight computer before it flies, follow the flight live, and analyse the log afterwards.</p>
 </header>
 
 <div class="apps">
   <div class="app"><b>Mockingbird</b><p>Tests your flight computer's firmware. It simulates a flight, streams the sensor readings to your board over USB, reacts to the pyro channels your code fires, and grades every deployment and ignition, with faults injected on purpose.</p></div>
   <div class="app"><b>Heron</b><p>Analyses flight logs from any flight computer, OpenRocket export, Owl recording or Mockingbird run: events, key numbers, model against flight, drag coefficient, and flights compared side by side.</p></div>
   <div class="app"><b>Owl</b><p>A ground station for live telemetry from any radio or Wi-Fi board: altitude, speed, flight phase, voice callouts, and GPS recovery with a map, compass and a QR code for your phone.</p></div>
+  <div class="app"><b>Crow</b><p>Designs the rocket before it's built: flies it hundreds of times on varying flight days, scores every flight against goals you write in plain words, and can improve the design by itself.</p></div>
 </div>
 
 <ol class="toc">
@@ -56,6 +57,7 @@
   <li><a href="#library">The Arduino library</a></li>
   <li><a href="#heron">Heron</a></li>
   <li><a href="#owl">Owl</a></li>
+  <li><a href="#crow">Crow</a></li>
   <li><a href="#safety">Safety</a></li>
   <li><a href="#trouble">Troubleshooting</a></li>
   <li><a href="#source">Source code</a></li>
@@ -64,24 +66,24 @@
 <h2 id="start">Getting started</h2>
 <ol>
   <li>Unzip the whole folder somewhere permanent, such as <code>Documents\Aviary Apps</code>. Don't run the apps from inside the zip.</li>
-  <li>Double-click <b>Mockingbird.exe</b>, <b>Heron.exe</b> or <b>Owl.exe</b>.</li>
+  <li>Double-click <b>Mockingbird.exe</b>, <b>Heron.exe</b>, <b>Owl.exe</b> or <b>Crow.exe</b>.</li>
   <li>The first time, Windows may show <i>Windows protected your PC</i>, because the apps aren't signed by a company. Click <b>More info</b>, then <b>Run anyway</b>.</li>
 </ol>
 <p>Each app opens in its own window. The window is drawn by Microsoft Edge, which every Windows 10 and 11 PC has (Google Chrome works too), and that is also how the apps reach USB serial ports. Close the window to quit the app. Opening an app that is already running just brings up its window.</p>
 <p>To keep the apps handy, right-click each <b>.exe</b> and choose <b>Pin to Start</b>, or <b>Send to › Desktop</b> for a shortcut. Don't pin the app's window from the taskbar: that pins the page, which only works while the app is running.</p>
-<p>New to all three? Open Mockingbird and press <b>Try it with the virtual flight computer</b>. Then open Owl, choose <b>Connect › Demo flight</b>, and finally open Heron and press <b>Try a sample flight</b>.</p>
+<p>New to Aviary? Open Mockingbird and press <b>Try it with the virtual flight computer</b>. Then open Owl, choose <b>Connect › Demo flight</b>, open Heron and press <b>Try a sample flight</b>, and finally open Crow and press <b>Run the study</b> on its <b>Results</b> tab.</p>
 
 <h2 id="files">Where things are saved</h2>
 <table>
   <tr><th>What</th><th>Where</th></tr>
-  <tr><td>Owl recordings, Mockingbird runs, logs you open in Heron, motor files</td><td><code>Documents\Aviary</code> (folders <i>Owl Recordings</i>, <i>Mockingbird Runs</i>, <i>Heron Library</i>, <i>Motors</i>)</td></tr>
+  <tr><td>Owl recordings, Mockingbird runs, logs you open in Heron, Crow studies, motor files</td><td><code>Documents\Aviary</code> (folders <i>Owl Recordings</i>, <i>Mockingbird Runs</i>, <i>Heron Library</i>, <i>Crow Studies</i>, <i>Motors</i>)</td></tr>
   <tr><td>Rocket profiles and each app's settings</td><td><code>%AppData%\Aviary</code></td></tr>
   <tr><td>Saved map tiles and app logs</td><td><code>%LocalAppData%\Aviary</code></td></tr>
 </table>
 <p>Heron lists everything Owl and Mockingbird save, so there's nothing to copy between apps.</p>
 
 <h2 id="rockets">Rocket profiles</h2>
-<p>All three apps share one list of rockets, edited on Mockingbird's <b>Rocket</b> tab. A profile has:</p>
+<p>All four apps share one list of rockets, edited on Mockingbird's <b>Rocket</b> tab (and the shape on Crow's). A profile has:</p>
 <ul>
   <li><b>Stages</b>: dry mass, diameter, length, drag coefficient, and motor (or a cluster of identical motors). Upper stages can be lit by the flight computer after a delay, or straight from the stage below, and can fall away at burnout or be separated by the flight computer. An upper stage also has a tilt limit (<b>Don't light it past</b>, 20° from vertical by default).</li>
   <li><b>Stability</b>, in calibers, as OpenRocket or RockSim shows it. With the length, it sets how hard the rocket turns into the wind.</li>
@@ -89,6 +91,7 @@
   <li><b>Recovery</b>: drogues, mains, single parachutes and streamers. Each opens at apogee (plus a delay), at an altitude on the way down, at a time after liftoff, or from the motor's ejection charge, and has a <b>pyro channel</b> number.</li>
   <li><b>Airbrakes</b> (optional): their extra area when fully open, drag coefficient, how fast the servo opens them, and a target apogee to aim for.</li>
   <li><b>Launch site</b>, shared by every rocket: elevation, temperature, wind, rail length, rail angle and location.</li>
+  <li><b>Shape</b> (optional, added in Crow): the nose, fins, shoulders and boattail of each stage and where each stage balances. With a shape, every app works out stability, drag at every speed and the rocket's rotation from it instead of using the typed-in stability and drag coefficient.</li>
 </ul>
 <p><b>Examples…</b> adds a copy of any example rocket, including one with airbrakes, without touching your own.</p>
 <p>The prediction beside the form updates as you type: apogee, top speed, rail exit speed, descent rates, landing speed and drift. It also warns about low thrust-to-weight, slow rail exit, parachutes opening too fast and hard landings. Up to apogee the simulator flies the rocket as a body that can tilt: the rail can lean, and off the rail the wind turns it (weathercocking), so it arcs over toward apogee and loses a little height in wind. After apogee it falls and drifts with the wind. It's a good check rather than a replacement for OpenRocket.</p>
@@ -247,7 +250,18 @@ $GPGGA,123519,4051.0007,N,11907.2026,W,1,09,0.9,1545.4,M,,,,*30   &lt;- straight
 <p><b>Live</b> shows the phase, altitude, speed, highest point, flight time, signal, battery, GPS and events (it can speak them). <b>Recovery</b> points to the rocket from where you're standing: tap <i>Use the compass</i> and the arrow turns with the phone; <i>Walk there in Maps</i> opens Apple Maps. The rocket's last position stays on the phone, so recovery keeps working when you walk out of Wi-Fi range. The home screen app is tied to the laptop's address on that network, so set it up on the network you'll use at the field. Phones can only read the readouts; they can't change anything on the laptop, and <i>New pairing code</i> disconnects every phone.</p>
 
 <h2 id="terrain">Terrain and the 3D view</h2>
-<p>The 3D views in Heron and Mockingbird draw the ground from free elevation data (Terrarium tiles, from AWS open data), shaded with thin contour lines, or with the map laid over it. All three apps share one cache in <code>%LocalAppData%\Aviary</code>, so anything Owl has saved works in the others without internet. Heron places the flight using the log's GPS; Mockingbird uses the launch site's latitude and longitude in the rocket profile (or the log's GPS for a replay). Without saved elevation the ground is drawn flat, and the view says so.</p>
+<p>The 3D views in Heron and Mockingbird draw the ground from free elevation data (Terrarium tiles, from AWS open data), shaded with thin contour lines, or with the map laid over it. All the apps share one cache in <code>%LocalAppData%\Aviary</code>, so anything Owl has saved works in the others without internet. Heron places the flight using the log's GPS; Mockingbird uses the launch site's latitude and longitude in the rocket profile (or the log's GPS for a replay). Without saved elevation the ground is drawn flat, and the view says so.</p>
+
+<h2 id="crow">Crow</h2>
+<p>Crow asks whether a rocket will do what you want on a real flight day, before you build it. A <b>study</b> is a rocket profile plus your goals, the launch site, how much flight day can vary, and how good the flight computer is. Studies are listed on the left and saved as you work to <code>Documents\Aviary\Crow Studies</code>. Drop a config from Crow 0.1 (the earlier Python version) on the window to bring it in: the rocket becomes a shared profile and the rest a study.</p>
+<ul>
+  <li><b>Rocket</b>: pick a profile and give it a shape with <b>Add a shape to every stage</b>, then set the nose, fins (count, root and tip chord, span, sweep, position, thickness, edges), shoulders, boattail, surface finish, and each stage's dry mass and center of gravity. The side view shows the CG and CP, and the drag panel splits the drag into its parts and plots it against speed. <b>Choose motor…</b> picks from the starter set that comes with Crow and the files in your Motors folder. Leave <i>Keep each stage's Cd in step with the shape</i> on unless you measured the Cd (from a flight in Heron, say).</li>
+  <li><b>Flight day</b>: the launch site, gusts and how wind grows with height, and how much each thing varies from flight to flight: motor impulse, mass, drag, wind speed and direction, rail angle, temperature, parachute drag, airbrake drag and the ejection delay. <b>Flight computer accuracy</b> (1 to 10) sets how noisy and late its readings are and how good its drag model is; it decides deployments, staging and airbrakes from those readings. With airbrakes, set the apogee to aim for and the chance per flight that the flaps jam closed, jam open or freeze part way.</li>
+  <li><b>Goals</b>: write them in plain words and press <b>Read goals</b>, then adjust the list. Targets, windows, limits, "as high as possible", points per unit and musts are all understood; "ARC" sets the American Rocketry Challenge scoring. Each flight's score is the sum of its goal points; lower is better and 0 is perfect. A flight that misses a must fails.</li>
+  <li><b>Results</b>: <b>Run the study</b> flies every flight (500 by default) using several processor cores. You get the pass rate, the average score, apogee and its spread, drift and landing speed, how each goal went, the safety checks (rail exit speed of at least 15 m/s and a stability margin of at least 1 caliber; a flight that fails one fails), which varied inputs move the score most, and histograms. <b>Watch a flight</b> replays the best, median or worst flight in 2D or 3D. <b>Save flights as CSV</b> writes every flight's draw and results to Crow Studies.</li>
+  <li><b>Iteration</b>: tick what Crow may change (nose length and shape, fin size, sweep and count, surface finish, ballast and where it sits, parachute size and type, deploy altitude, whether to fly a drogue at all, airbrake area, and the motor among those in your library that fit the mount) and the range for each, set the fin material, a mass limit and the least stability allowed, and press <b>Start</b>. Crow tries small changes, keeps the ones that lower the average score, and runs until you press <b>Stop and keep the best</b>. Every design flies on the same flight days, and unsafe flights count as a heavy penalty, so it never trades safety for score. <b>Check on fresh flight days</b> re-flies the start and the best on new draws; <b>Save as a new rocket</b> adds the best design to the shared list.</li>
+</ul>
+<p>Crow's shape model follows the methods OpenRocket and RocketPy use (Barrowman for stability, a drag build-up for drag) and is checked against both in the tests. Like any simulator it is an estimate: compare it with a flight log in Heron and adjust the drag or the masses to match.</p>
 
 <h2 id="safety">Safety</h2>
 <div class="safety">
