@@ -1,13 +1,13 @@
 #!/bin/bash
-# Builds Owl.exe, Heron.exe and Mockingbird.exe for 64-bit Windows, with icons,
+# Builds Owl.exe, Heron.exe, Mockingbird.exe and Crow.exe for 64-bit Windows, with icons,
 # version information and no console window. Run from the project folder.
 set -euo pipefail
 cd "$(dirname "$0")"
 VER=${VER:-1.3.0}
 mkdir -p build/icons build/windows
-declare -A NAME=([owl]=Owl [heron]=Heron [mockingbird]=Mockingbird)
-declare -A DESC=([owl]="Owl ground station" [heron]="Heron flight data analyzer" [mockingbird]="Mockingbird flight computer tester")
-for app in owl heron mockingbird; do
+declare -A NAME=([owl]=Owl [heron]=Heron [mockingbird]=Mockingbird [crow]=Crow)
+declare -A DESC=([owl]="Owl ground station" [heron]="Heron flight data analyzer" [mockingbird]="Mockingbird flight computer tester" [crow]="Crow Monte Carlo design tool")
+for app in owl heron mockingbird crow; do
   sizes=(16 20 24 32 40 48 64 128 256)
   pngs=()
   for s in "${sizes[@]}"; do

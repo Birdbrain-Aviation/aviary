@@ -1,7 +1,7 @@
-// Package web holds the user interface for all three apps.
+// Package web holds the user interface for all four apps.
 package web
 
 import "embed"
 
-//go:embed shared owl heron mockingbird companion
+//go:embed shared owl heron mockingbird crow companion
 var FS embed.FS
