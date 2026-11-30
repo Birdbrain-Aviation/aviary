@@ -121,7 +121,7 @@ export class FlightSim {
       maxH: 0, maxV: 0, maxA: 0, maxMach: 0, maxTilt: 0, events: [], phase: "pad", _newEvents: [],
       s: 0, rail: railVector(this.site), om: [0, 0, 0], fv: [0, 0, G], tilt: 0, aoa: 0,
       brake: 0, brakeCmd: 0, brakeHeld: false, gust: [0, 0],
-      turb: [0, 0], updraft: 0, swing: 0, swingRate: 0, fillTime: {}, openingLoad: 0, maxAoa: 0,
+      turb: [0, 0], updraft: 0, swing: 0, swingRate: 0, fillTime: {}, openingLoad: 0, maxAoa: 0, lastDeploy: -Infinity, swingDev: null,
     });
     if (this.turbLevels) {
       // start mid-gust, not calm
@@ -177,6 +177,8 @@ export class FlightSim {
       const d = this.r.recovery.find((x) => x.id === c.id);
       if (!d || this.deployed[d.id] !== undefined) return false;
       this.deployed[d.id] = this.t;
+      this.lastDeploy = this.t;
+      if (d.swing > 0) this.swingDev = d;                   // the newest canopy that swings
       if (d.fill > 0) {
         // fills over fill x diameter / speed; the first canopy starts the rocket swinging
         const w = this.windAt();
@@ -401,9 +403,8 @@ export class FlightSim {
     } else this._gustPush = 0;
     // swing under the newest canopy that swings: a pendulum kept going toward
     // the canopy's typical amplitude (Van der Pol), nudged by gusts
-    const dep = this.r.recovery.filter((d) => this.deployed[d.id] !== undefined && d.swing > 0);
-    if (dep.length && !this.landed) {
-      const d = dep.reduce((a, b) => (this.deployed[b.id] > this.deployed[a.id] ? b : a));
+    const d = this.swingDev;
+    if (d && !this.landed) {
       const amp = (d.swing * Math.PI) / 180, sus = d.suspension > 0 ? d.suspension : d.diameter + 1;
       const w = Math.sqrt(G / sus);
       const pump = Math.max(-3, Math.min(1, 1 - ((2 * this.swing) / amp) ** 2));
@@ -415,7 +416,7 @@ export class FlightSim {
 
   _substep(dt) {
     const t = this.t;
-    if (this.turbLevels || this.r.recovery.some((d) => d.swing > 0)) this._air(dt);
+    if (this.turbLevels || this.swingDev) this._air(dt);
     // airbrake servo: moves toward the command at its own speed, unless jammed
     const ab = this.r.airbrakes;
     if (ab.enabled && !this.brakeHeld && this.brake !== this.brakeCmd) {
@@ -445,8 +446,7 @@ export class FlightSim {
     this.thrust = k2.thrust; this.drag = k2.drag; this.mass = k2.mass;
     if (this.h < 0 && this.t - this.liftoff <= 0.5) { this.h = 0; this.v = Math.max(0, this.v); }
     // opening load: the jolt while a canopy fills (until 3 s after the last deployment)
-    const lastDep = Math.max(-Infinity, ...Object.values(this.deployed));
-    if (this.t - lastDep < 3 && Math.abs(this.f) > this.openingLoad) this.openingLoad = Math.abs(this.f);
+    if (this.t - this.lastDeploy < 3 && Math.abs(this.f) > this.openingLoad) this.openingLoad = Math.abs(this.f);
 
     // horizontal drift once the rocket stops climbing
     if (this.apogee) {
