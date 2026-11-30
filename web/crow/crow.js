@@ -185,13 +185,15 @@ function chooseMotor(stage) {
 }
 
 // ------------------------------------------------------------------ studies
+const defaultName = (r) => (r ? `${r.name.replace(/^Example:\s*/, "")} study` : "New study");
 function newStudy(ask) {
   const r = C.store.rockets.find((x) => x.id === C.store.selected) || C.store.rockets[0];
   const s = defaultStudy(r, { ...C.store.site });
-  s.name = r ? `${r.name.replace(/^Example:\s*/, "")} study` : "New study";
+  s.name = defaultName(r);
   if (r?.targetApogee > 0) { s.goalText = `apogee ${Math.round(r.targetApogee / 0.3048)} ft`; s.goals = parseGoalText(s.goalText).goals; s.airbrakes.target = r.airbrakes?.enabled ? r.targetApogee : 0; }
   C.study = s; C.path = null; C.result = null; C.prepKey = null; stopIteration();
-  if (ask) { saveStudy(); toast("New study started from " + (r?.name || "a blank rocket") + ". Pick another rocket at the top if you like."); }
+  // saved on its first change, so picking another rocket first names it after that one
+  if (ask) toast("New study started from " + (r?.name || "a blank rocket") + ". Pick another rocket at the top if you like.");
   render(); renderList();
 }
 
@@ -275,6 +277,7 @@ function render() {
   const r = rocket();
   ui.head = h("div");
   const rocketSel = selectField("Rocket", r?.id || "", [...(r ? [] : [["", "Pick a rocket…"]]), ...C.store.rockets.map((x) => [x.id, x.name])], (id) => {
+    if (C.study.name === defaultName(r)) C.study.name = defaultName(C.store.rockets.find((x) => x.id === id));
     C.study.rocketId = id; C.store.selected = id; saveRocketsSoon(); C.result = null; stopIteration(); studyChanged(true);
   });
   ui.main.append(h("div", { class: "study-head" },
@@ -776,7 +779,7 @@ function replay() {
   let out;
   try { out = flyOne(R.prep, R.study, p, { trace: true }); } catch (e) { toast(e.message, "fault"); return; }
   const tr = out.trace, s = scoreOf(R, i);
-  ui.replayNote.textContent = `flight ${i + 1}: apogee ${D.fmtAlt(out.metrics.apogee)} ${D.altUnit}, wind ${show(p.windSpeed, "wind")} ${unitOf("wind")}` + (s != null ? `, score ${fmt(s, 1)}` : "") + (p.brakeFault ? ", airbrake fault" : "");
+  ui.replayNote.textContent = `flight ${i + 1}: apogee ${D.fmtAlt(out.metrics.apogee)} ${D.altUnit}, wind ${show(p.windSpeed, "wind")} ${unitOf("wind")}` + (s != null && R.study.goals?.length ? `, score ${fmt(s, 1)}` : "") + (R.summary.ok[i] ? "" : ", failed") + (p.brakeFault ? ", airbrake fault" : "");
   if (!ui.anim) ui.anim = new FlightAnimation(ui.animBox, { units: D, name: R.rocket.name });
   const events = out.events.filter((e) => ["deploy", "burnout", "ignition", "apogee", "separation"].includes(e.type) && e.t >= 0).map((e) => ({ t: e.t, label: e.label || e.type, kind: e.type === "deploy" ? "good" : "" }));
   ui.anim.setData({ t: tr.t, h: tr.h, v: tr.v, east: tr.x, north: tr.y, phases: phasesFromSamples(tr.t, tr.phase), events, geo: R.study.site.lat != null ? { lat: R.study.site.lat, lon: R.study.site.lon } : null });

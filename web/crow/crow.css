@@ -18,7 +18,10 @@
 .study-head { display: flex; align-items: flex-end; gap: 12px; padding: 12px 16px 10px; flex-wrap: wrap; }
 .study-head .name input { font-size: 18px; font-weight: 600; height: 36px; width: 26ch; }
 .study-head .field select { min-width: 260px; }
-.main .stat-strip { margin: 0 16px; }
+.main .stat-strip { margin: 0 16px; flex-wrap: nowrap; overflow: hidden; }
+.main .stat-strip .stat { min-width: 0; }
+.main .stat-strip .stat .v, .main .stat-strip .stat .d { overflow: hidden; text-overflow: ellipsis; }
+.main .stat-strip .stat:nth-child(2) { max-width: 300px; }
 .main .tabs { margin: 10px 16px 0; padding: 0; }
 .tab-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 12px; align-items: start; }
